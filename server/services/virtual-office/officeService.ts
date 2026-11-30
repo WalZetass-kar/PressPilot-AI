@@ -78,9 +78,9 @@ export const OFFICE_ROOMS: OfficeRoomDefinition[] = [
   },
   {
     id: 'media_relations',
-    name: 'Media Relations Room',
+    name: 'Media Relations & Discovery Room',
     shortName: 'Media Relations',
-    purpose: 'Verifikasi kebijakan platform media, persiapan submission, dan kepatuhan konektor.',
+    purpose: 'Pencarian tempat publikasi gratis & tanpa login, verifikasi kebijakan media, serta persiapan submission.',
     center: [10, 0, 0.5],
     size: [8, 7],
     cameraPos: [10, 6.2, 9],
@@ -191,6 +191,17 @@ const BASE_AGENT_DEFINITIONS: Omit<
       'Mencari platform publikasi yang sah, memverifikasi syarat kontribusi & status biaya, serta menyiapkan paket submission setelah approval.',
     capabilities: ['Media Discovery', 'Policy Verification', 'Submission Packaging', 'Connector Validation'],
     accentColor: '#7C3AED',
+  },
+  {
+    id: 'publication_scout',
+    name: 'Tari Kusuma',
+    roleTitle: 'AI Free & No-Login Publication Scout',
+    department: 'Media Relations & Discovery',
+    roomId: 'media_relations',
+    description:
+      'Karyawan khusus pencari tempat publikasi konten baru yang 100% gratis, memprioritaskan platform instan tanpa login/registrasi maupun portal kontributor gratis terverifikasi.',
+    capabilities: ['Free Platform Scouting', 'No-Login Publishing Search', 'Guest Portal Discovery', 'Cost & Login Verification'],
+    accentColor: '#0D9488',
   },
   {
     id: 'seo_specialist',

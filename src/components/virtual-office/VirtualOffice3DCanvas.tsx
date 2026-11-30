@@ -275,7 +275,7 @@ export const VirtualOffice3DCanvas: React.FC<VirtualOffice3DCanvasProps> = ({
 
       const xOffset =
         slot === 0
-          ? room.id === 'editorial_room' || room.id === 'analytics_room'
+          ? room.id === 'editorial_room' || room.id === 'analytics_room' || room.id === 'media_relations'
             ? -1.45
             : 0
           : 1.45;

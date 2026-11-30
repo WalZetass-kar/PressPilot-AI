@@ -38,11 +38,13 @@ export function MediaDiscoveryView() {
   const [searchText, setSearchText] = useState('');
   const [costFilter, setCostFilter] = useState<string>('all');
   const [methodFilter, setMethodFilter] = useState<string>('all');
+  const [loginFilter, setLoginFilter] = useState<string>('all');
   const [selectedPlatform, setSelectedPlatform] = useState<MediaPlatform | null>(null);
 
   // AI Discovery form
   const [discoverQuery, setDiscoverQuery] = useState('');
   const [discoverCountry, setDiscoverCountry] = useState('Indonesia & Global');
+  const [preferFreeNoLogin, setPreferFreeNoLogin] = useState(true);
   const [discovering, setDiscovering] = useState(false);
   const [discoverProgress, setDiscoverProgress] = useState('');
 
@@ -55,7 +57,8 @@ export function MediaDiscoveryView() {
   const [customCategory, setCustomCategory] = useState('Teknologi & Opini');
   const [customType, setCustomType] = useState<PlatformType>('community');
   const [customMethod, setCustomMethod] = useState<SubmissionMethod>('manual_only');
-  const [customCost, setCustomCost] = useState<CostStatus>('unknown');
+  const [customCost, setCustomCost] = useState<CostStatus>('free_verified');
+  const [customAccountRequired, setCustomAccountRequired] = useState(false);
   const [customPolicyUrl, setCustomPolicyUrl] = useState('');
   const [customPolicy, setCustomPolicy] = useState('');
 
@@ -65,6 +68,8 @@ export function MediaDiscoveryView() {
       if (costFilter !== 'all' && p.costStatus !== costFilter) return false;
       if (methodFilter === 'api' && !p.officialApi) return false;
       if (methodFilter === 'manual' && p.officialApi) return false;
+      if (loginFilter === 'no_login' && p.accountRequired) return false;
+      if (loginFilter === 'login_required' && !p.accountRequired) return false;
       if (
         q &&
         !`${p.name} ${p.domain} ${p.category} ${p.country} ${p.contentPolicy}`
@@ -75,26 +80,36 @@ export function MediaDiscoveryView() {
       }
       return true;
     });
-  }, [mediaPlatforms, searchText, costFilter, methodFilter]);
+  }, [mediaPlatforms, searchText, costFilter, methodFilter, loginFilter]);
 
-  const handleRunDiscovery = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeWorkspace || !discoverQuery.trim()) return;
+  const executeDiscovery = async (queryText: string, useFreeNoLoginScout: boolean) => {
+    if (!activeWorkspace || !queryText.trim()) return;
     const confirmed = await confirmAction({
-      title: 'Jalankan AI Media Discovery?',
-      message: `AI Media Relations akan mencari dan memverifikasi pedoman platform media untuk kueri "${discoverQuery.trim()}" (${discoverCountry}).`,
+      title: useFreeNoLoginScout
+        ? 'Jalankan Tari Kusuma (Scout Gratis & Tanpa Login)?'
+        : 'Jalankan AI Media Discovery?',
+      message: useFreeNoLoginScout
+        ? `Karyawan khusus Tari Kusuma akan mencari tempat publikasi konten baru yang GRATIS dan memprioritaskan TANPA LOGIN untuk "${queryText.trim()}" (${discoverCountry}).`
+        : `AI Media Relations akan mencari dan memverifikasi pedoman platform media untuk kueri "${queryText.trim()}" (${discoverCountry}).`,
       confirmLabel: 'Mulai Pencarian',
     });
     if (!confirmed) return;
     setDiscovering(true);
-    setDiscoverProgress('Menugaskan AI Media Relations & Google Search Grounding...');
+    setDiscoverProgress(
+      useFreeNoLoginScout
+        ? 'Menugaskan Tari Kusuma (Publication Scout) mencari tempat gratis & tanpa login...'
+        : 'Menugaskan AI Media Relations & Google Search Grounding...'
+    );
     try {
       const { taskId } = await apiRequest<{ taskId: string }>('/media/discover', {
         method: 'POST',
         body: {
           workspaceId: activeWorkspace.id,
-          query: discoverQuery.trim(),
+          query: queryText.trim(),
           country: discoverCountry,
+          freeOnly: useFreeNoLoginScout,
+          preferNoLogin: useFreeNoLoginScout,
+          assignedAgentId: useFreeNoLoginScout ? 'publication_scout' : 'media_relations',
         },
       });
 
@@ -123,6 +138,18 @@ export function MediaDiscoveryView() {
     }
   };
 
+  const handleRunDiscovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeDiscovery(discoverQuery, preferFreeNoLogin);
+  };
+
+  const handleQuickScoutFreeNoLogin = async () => {
+    const queryToUse =
+      discoverQuery.trim() ||
+      'platform publikasi artikel blog tulisan baru gratis tanpa login atau tanpa registrasi akun';
+    await executeDiscovery(queryToUse, true);
+  };
+
   const handleAddCustomPlatform = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeWorkspace || !customName.trim() || !customDomain.trim()) return;
@@ -143,7 +170,7 @@ export function MediaDiscoveryView() {
         platformType: customType,
         submissionMethod: customMethod,
         costStatus: customCost,
-        accountRequired: true,
+        accountRequired: customAccountRequired,
         contentPolicy: customPolicy.trim() || 'Periksa pedoman resmi platform sebelum mengirim.',
         policyUrl: customPolicyUrl.trim(),
         officialApi: isOfficialApi,
@@ -154,13 +181,16 @@ export function MediaDiscoveryView() {
         verificationStatus: customPolicyUrl.trim() ? 'verified' : 'needs_verification',
         notes: isOfficialApi
           ? 'Konektor API resmi dapat dihubungkan di halaman Integrations.'
-          : 'Platform manual — PressPilot AI menyiapkan paket submission manual.',
+          : customAccountRequired
+          ? 'Platform manual — PressPilot AI menyiapkan paket submission manual.'
+          : 'Platform gratis tanpa login — publikasi langsung atau lewat formulir terbuka.',
       });
       setAddModalOpen(false);
       setCustomName('');
       setCustomDomain('');
       setCustomPolicy('');
       setCustomPolicyUrl('');
+      setCustomAccountRequired(false);
       notify('Platform media kustom berhasil ditambahkan.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menambah platform.', 'error');
@@ -221,33 +251,58 @@ export function MediaDiscoveryView() {
           </button>
         </div>
 
-        <form onSubmit={handleRunDiscovery} className="flex flex-col md:flex-row gap-2.5 pt-2 border-t border-slate-200">
-          <div className="flex-1 flex items-center gap-2 border border-slate-300 rounded px-3 py-1.5 bg-[#F8F9FA]">
-            <Globe className="w-4 h-4 text-slate-500 shrink-0" />
+        <form onSubmit={handleRunDiscovery} className="space-y-2.5 pt-2 border-t border-slate-200">
+          <div className="flex flex-col md:flex-row gap-2.5">
+            <div className="flex-1 flex items-center gap-2 border border-slate-300 rounded px-3 py-1.5 bg-[#F8F9FA]">
+              <Globe className="w-4 h-4 text-slate-500 shrink-0" />
+              <input
+                type="text"
+                required
+                value={discoverQuery}
+                onChange={(e) => setDiscoverQuery(e.target.value)}
+                placeholder="Cari tempat publikasi gratis / tanpa login (misal: situs publish artikel instan tanpa daftar)..."
+                className="w-full text-sm bg-transparent focus:outline-none text-slate-900"
+              />
+            </div>
             <input
               type="text"
-              required
-              value={discoverQuery}
-              onChange={(e) => setDiscoverQuery(e.target.value)}
-              placeholder="Cari platform media baru (misal: media kontributor teknologi & software engineering Indonesia gratis)..."
-              className="w-full text-sm bg-transparent focus:outline-none text-slate-900"
+              value={discoverCountry}
+              onChange={(e) => setDiscoverCountry(e.target.value)}
+              placeholder="Negara / Wilayah"
+              className="md:w-44 text-sm border border-slate-300 rounded px-3 py-1.5"
             />
+            <button
+              type="submit"
+              disabled={discovering}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1E3A5F] text-white rounded hover:bg-[#162C49] disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {discovering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+              {preferFreeNoLogin ? 'Cari (Tari · Gratis & Tanpa Login)' : 'AI Media Discovery'}
+            </button>
           </div>
-          <input
-            type="text"
-            value={discoverCountry}
-            onChange={(e) => setDiscoverCountry(e.target.value)}
-            placeholder="Negara / Wilayah"
-            className="md:w-44 text-sm border border-slate-300 rounded px-3 py-1.5"
-          />
-          <button
-            type="submit"
-            disabled={discovering}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1E3A5F] text-white rounded hover:bg-[#162C49] disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            {discovering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-            AI Media Discovery
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={preferFreeNoLogin}
+                onChange={(e) => setPreferFreeNoLogin(e.target.checked)}
+                className="rounded border-slate-300 text-[#0D9488] focus:ring-[#0D9488]"
+              />
+              <span>
+                Tugaskan <strong>Tari Kusuma</strong> (Prioritas tempat publikasi baru{' '}
+                <strong>Gratis &amp; Tanpa Login</strong>)
+              </span>
+            </label>
+            <button
+              type="button"
+              disabled={discovering}
+              onClick={() => void handleQuickScoutFreeNoLogin()}
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded hover:bg-teal-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Search className="w-3 h-3" />
+              Scout Otomatis: Gratis &amp; Tanpa Login
+            </button>
+          </div>
         </form>
         {discoverProgress && (
           <p className="text-xs font-mono text-slate-600">{discoverProgress}</p>
@@ -288,6 +343,15 @@ export function MediaDiscoveryView() {
               <option value="api">API Resmi Saja</option>
               <option value="manual">Manual / Redaksi Saja</option>
             </select>
+            <select
+              value={loginFilter}
+              onChange={(e) => setLoginFilter(e.target.value)}
+              className="text-xs border border-slate-300 rounded px-2.5 py-1.5 bg-white text-slate-700"
+            >
+              <option value="all">Semua Akses Akun</option>
+              <option value="no_login">Tanpa Login Saja</option>
+              <option value="login_required">Perlu Akun / Login</option>
+            </select>
           </div>
         </div>
 
@@ -323,7 +387,14 @@ export function MediaDiscoveryView() {
                     </p>
                   </td>
                   <td className="py-3.5 px-4 text-xs text-slate-700">
-                    {COST_LABELS[p.costStatus] || p.costStatus}
+                    <p>{COST_LABELS[p.costStatus] || p.costStatus}</p>
+                    <p
+                      className={`text-[11px] mt-0.5 font-medium ${
+                        p.accountRequired ? 'text-slate-500' : 'text-teal-700'
+                      }`}
+                    >
+                      {p.accountRequired ? 'Perlu Login / Akun' : 'Tanpa Login'}
+                    </p>
                   </td>
                   <td className="py-3.5 px-4 text-xs text-slate-600 tabular-nums">
                     <p>{p.verificationStatus}</p>
@@ -397,6 +468,16 @@ export function MediaDiscoveryView() {
                   <p className="text-slate-500">API Resmi</p>
                   <p className="font-medium text-slate-900 mt-0.5">
                     {selectedPlatform.officialApi ? 'Ya (Terverifikasi)' : 'Tidak Tersedia'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-500">Kebutuhan Login</p>
+                  <p
+                    className={`font-medium mt-0.5 ${
+                      selectedPlatform.accountRequired ? 'text-slate-900' : 'text-teal-700'
+                    }`}
+                  >
+                    {selectedPlatform.accountRequired ? 'Perlu Akun / Login' : 'Tanpa Login (Langsung)'}
                   </p>
                 </div>
                 <div>
@@ -552,6 +633,15 @@ export function MediaDiscoveryView() {
                 className="w-full text-xs border border-slate-300 rounded px-3 py-1.5"
               />
             </div>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={customAccountRequired}
+                onChange={(e) => setCustomAccountRequired(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              <span>Memerlukan login / pendaftaran akun untuk menerbitkan</span>
+            </label>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

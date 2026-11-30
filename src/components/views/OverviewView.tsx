@@ -386,7 +386,9 @@ export function OverviewView() {
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white border border-slate-200 rounded-md">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">Tim AI Newsroom (9 Agent)</h2>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Tim AI Newsroom ({officeAgents.length || 10} Agent)
+              </h2>
               <button
                 type="button"
                 onClick={() => setActiveSection('virtual_office')}

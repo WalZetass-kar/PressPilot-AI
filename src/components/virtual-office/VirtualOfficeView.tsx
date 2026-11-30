@@ -16,8 +16,9 @@ import {
   X,
 } from 'lucide-react';
 import { usePressPilot, type QualityMode } from '../../context/PressPilotContext';
-import { apiRequest } from '../../lib/api';
-import type { AgentAnimationState, AgentId, RoomId } from '../../types/presspilot';
+import { apiRequest, pollTaskUntilDone } from '../../lib/api';
+import { createMediaPlatformDoc } from '../../lib/firestoreStore';
+import type { AgentAnimationState, AgentId, MediaPlatform, RoomId } from '../../types/presspilot';
 import { OfficeAmbienceAudio } from './officeAudio';
 import { VirtualOffice3DCanvas } from './VirtualOffice3DCanvas';
 
@@ -68,6 +69,7 @@ export const VirtualOfficeView: React.FC = () => {
     officeRooms,
     officeAgents,
     articles,
+    mediaPlatforms,
     publicationRequests,
     realtimeEvents,
     quality3D,
@@ -171,14 +173,43 @@ export const VirtualOfficeView: React.FC = () => {
             context: ctx,
           },
         });
-      } else if (selectedAgent.id === 'media_relations') {
-        await apiRequest('/media/discover', {
+      } else if (selectedAgent.id === 'media_relations' || selectedAgent.id === 'publication_scout') {
+        const isScout = selectedAgent.id === 'publication_scout';
+        const { taskId } = await apiRequest<{ taskId: string }>('/media/discover', {
           method: 'POST',
           body: {
             workspaceId: activeWorkspace.id,
             query: assignPrompt.trim(),
+            freeOnly: isScout,
+            preferNoLogin: isScout,
+            assignedAgentId: selectedAgent.id,
           },
         });
+        void pollTaskUntilDone<{
+          platforms: Array<Omit<MediaPlatform, 'id' | 'ownerId' | 'workspaceId' | 'verifiedAt'>>;
+        }>(activeWorkspace.id, taskId)
+          .then(async ({ result }) => {
+            const today = new Date().toISOString().slice(0, 10);
+            let added = 0;
+            for (const p of result.platforms) {
+              if (
+                mediaPlatforms.some(
+                  (existing) => existing.domain.toLowerCase() === p.domain.toLowerCase()
+                )
+              ) {
+                continue;
+              }
+              await createMediaPlatformDoc(activeWorkspace.id, { ...p, verifiedAt: today });
+              added++;
+            }
+            notify(
+              `${selectedAgent.name} selesai: ${added} platform baru ditambahkan ke Media Discovery.`,
+              'success'
+            );
+          })
+          .catch(() => {
+            // Task failure is already visible in realtime events / agent state
+          });
       } else if (selectedAgent.id === 'journalist' && activeProfile) {
         await apiRequest('/articles/generate', {
           method: 'POST',

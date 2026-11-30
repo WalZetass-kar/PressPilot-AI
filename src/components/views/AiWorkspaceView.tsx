@@ -57,6 +57,7 @@ const AGENT_OPTIONS: Array<{ id: AgentId; label: string }> = [
   { id: 'editor', label: 'AI Editor' },
   { id: 'fact_checker', label: 'AI Fact Checker' },
   { id: 'media_relations', label: 'AI Media Relations' },
+  { id: 'publication_scout', label: 'AI Publication Scout (Gratis & Tanpa Login)' },
   { id: 'seo_specialist', label: 'AI SEO Specialist' },
   { id: 'data_analyst', label: 'AI Data Analyst' },
   { id: 'legal_reviewer', label: 'AI Legal & Policy Reviewer' },
@@ -69,6 +70,7 @@ export function AiWorkspaceView() {
     activeProfile,
     conversations,
     articles,
+    mediaPlatforms,
     chatTargetAgentId,
     setChatTargetAgentId,
     setActiveSection,
@@ -673,19 +675,36 @@ export function AiWorkspaceView() {
     }
 
     if (action.type === 'discover_media') {
+      const topicText =
+        action.topic || 'Platform publikasi konten baru gratis dan tanpa login Indonesia dan global';
+      const isScout =
+        chatTargetAgentId === 'publication_scout' ||
+        /(gratis|free|tanpa login|no.?login|tanpa daftar|anonim)/i.test(topicText);
+      const discoveryAgent: 'media_relations' | 'publication_scout' = isScout
+        ? 'publication_scout'
+        : 'media_relations';
+      const runningLabel = isScout
+        ? 'AI Publication Scout mencari tempat publikasi gratis & tanpa login'
+        : 'AI Media Relations mencari platform media';
+
       try {
         const { taskId } = await apiRequest<{ taskId: string }>('/media/discover', {
           method: 'POST',
           body: {
             workspaceId: activeWorkspace.id,
-            query: action.topic || 'Platform kontributor teknologi & opini Indonesia dan global',
+            query: topicText,
+            freeOnly: isScout,
+            preferNoLogin: isScout,
+            assignedAgentId: discoveryAgent,
           },
         });
         setRunningTask({
           taskId,
-          label: 'AI Media Relations mencari platform media',
+          label: runningLabel,
           progress: 20,
-          detail: 'Memverifikasi pedoman kontributor & status API resmi...',
+          detail: isScout
+            ? 'Memverifikasi platform gratis & syarat login/tanpa login...'
+            : 'Memverifikasi pedoman kontributor & status API resmi...',
         });
 
         const { result } = await pollTaskUntilDone<{
@@ -720,28 +739,38 @@ export function AiWorkspaceView() {
         }>(activeWorkspace.id, taskId, (t) =>
           setRunningTask({
             taskId,
-            label: 'AI Media Relations mencari platform media',
+            label: runningLabel,
             progress: t.progress,
             detail: t.resultSummary || 'Mengklasifikasi metode pengiriman...',
           })
         );
 
         const today = new Date().toISOString().slice(0, 10);
+        let added = 0;
         for (const p of result.platforms) {
+          if (mediaPlatforms.some((existing) => existing.domain.toLowerCase() === p.domain.toLowerCase())) {
+            continue;
+          }
           await createMediaPlatformDoc(activeWorkspace.id, { ...p, verifiedAt: today });
+          added++;
         }
 
         const convId = await ensureConversation();
         await createMessageDoc(activeWorkspace.id, convId, {
           role: 'assistant',
-          content: `Ditemukan **${result.platforms.length} platform media** dan telah ditambahkan ke direktori Media Discovery:\n${result.platforms
-            .map((p) => `- **${p.name}** (${p.domain}) — Metode: ${p.submissionMethod}, Biaya: ${p.costStatus}`)
+          content: `Ditemukan **${result.platforms.length} platform publikasi** (${added} baru ditambahkan ke direktori Media Discovery):\n${result.platforms
+            .map(
+              (p) =>
+                `- **${p.name}** (${p.domain}) — Biaya: ${p.costStatus}, Login: ${
+                  p.accountRequired ? 'Perlu Akun' : 'Tanpa Login'
+                }, Metode: ${p.submissionMethod}`
+            )
             .join('\n')}`,
-          agentId: 'media_relations',
+          agentId: discoveryAgent,
           sources: result.sources,
           taskId,
         });
-        notify(`${result.platforms.length} platform ditambahkan ke Media Discovery.`, 'success');
+        notify(`${added} platform baru ditambahkan ke Media Discovery.`, 'success');
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Gagal menjalankan Media Discovery.', 'error');
       } finally {

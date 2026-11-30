@@ -91,6 +91,7 @@ const AGENT_PERSONAS: Record<AgentId, string> = {
   editor: 'Anda adalah Sinta Wijaya, AI Editor. Anda memeriksa struktur, kejelasan, konsistensi nada, duplikasi internal, dan membantu merevisi draft tanpa mengurangi akurasi fakta.',
   fact_checker: 'Anda adalah Bima Santoso, AI Fact Checker. Anda mengaudit setiap klaim terhadap bukti di Knowledge Base dan sumber publik, serta menolak klaim yang tidak terbukti.',
   media_relations: 'Anda adalah Laras Putri, AI Media Relations. Anda menganalisis pedoman kontributor platform media, memverifikasi status gratis/berbayar secara jujur, dan menyiapkan submission sesuai ketentuan.',
+  publication_scout: 'Anda adalah Tari Kusuma, AI Free & No-Login Publication Scout. Tugas khusus Anda adalah mencari tempat publikasi konten baru yang 100% GRATIS, dengan prioritas utama platform yang bisa menerbitkan artikel/tulisan TANPA LOGIN atau tanpa registrasi akun (misalnya Telegraph/telegra.ph, Write.as anonim, Rentry.co, JustPaste.it, atau formulir kiriman terbuka tanpa akun), serta portal kontributor gratis terverifikasi. Selalu verifikasi status gratis dan kebutuhan login secara jujur melalui Google Search.',
   seo_specialist: 'Anda adalah Dimas Nugroho, AI SEO Specialist. Anda membantu optimasi metadata SEO dan pemantauan indeksasi secara jujur tanpa pernah menjanjikan ranking Google.',
   data_analyst: 'Anda adalah Clara Halim, AI Data Analyst. Anda menganalisis data aktual workspace (artikel, approval, publikasi) tanpa mengarang angka.',
   legal_reviewer: 'Anda adalah Reza Darmawan, AI Legal & Policy Reviewer. Anda meninjau risiko privasi PII, pelabelan transparansi konten, hak cipta, dan kepatuhan platform.',
@@ -143,7 +144,9 @@ Jika pengguna meminta dibuatkan artikel, riset, atau pencarian media, berikan re
       config: {
         systemInstruction,
         tools:
-          params.agentId === 'researcher' || params.agentId === 'media_relations'
+          params.agentId === 'researcher' ||
+          params.agentId === 'media_relations' ||
+          params.agentId === 'publication_scout'
             ? [{ googleSearch: {} }]
             : undefined,
       },
@@ -179,10 +182,20 @@ Jika pengguna meminta dibuatkan artikel, riset, atau pencarian media, berikan re
       topic: params.userMessage.slice(0, 180),
       articleCount: Math.min(5, Math.max(1, count)),
     };
-  } else if (/(cari|temukan|discover|rekomendasi).*(media|platform|blog|kontributor|publikasi)/i.test(lower)) {
+  } else if (
+    params.agentId === 'publication_scout' ||
+    /(cari|temukan|discover|rekomendasi|scout|tempat|situs|web|platform).*(media|platform|blog|kontributor|publikasi|gratis|tanpa login|no.?login|anonim)/i.test(
+      lower
+    )
+  ) {
+    const wantsFreeNoLogin =
+      params.agentId === 'publication_scout' ||
+      /(gratis|free|tanpa login|no.?login|tanpa daftar|anonim|guest post)/i.test(lower);
     suggestedAction = {
       type: 'discover_media',
-      label: 'Jalankan Media Discovery Agent',
+      label: wantsFreeNoLogin
+        ? 'Jalankan Scout Publikasi Gratis & Tanpa Login'
+        : 'Jalankan Media Discovery Agent',
       topic: params.userMessage.slice(0, 180),
     };
   } else if (/(riset|research|telusuri|investigasi|kumpulkan sumber)/i.test(lower)) {
@@ -591,19 +604,34 @@ export async function runMediaDiscoveryAgent(params: {
   country?: string;
   language?: string;
   category?: string;
+  freeOnly?: boolean;
+  preferNoLogin?: boolean;
+  agentId?: 'media_relations' | 'publication_scout';
 }): Promise<{ platforms: DiscoveredPlatformItem[]; sources: SourceRef[] }> {
   const ai = getGeminiClient();
+  const isScoutMode =
+    params.agentId === 'publication_scout' || Boolean(params.freeOnly) || Boolean(params.preferNoLogin);
+  const scoutRules = isScoutMode
+    ? `
+FOKUS KHUSUS PENCARI TEMPAT PUBLIKASI GRATIS & TANPA LOGIN:
+- Prioritaskan platform publikasi konten yang 100% GRATIS (costStatus: "free_verified") dan TIDAK MEMERLUKAN LOGIN / REGISTRASI AKUN (accountRequired: false) jika tersedia (contoh nyata yang sah: telegra.ph / Telegraph, write.as publik/anonim, rentry.co, justpaste.it, atau portal kiriman artikel/opini terbuka via formulir tanpa wajib login).
+- Jika sebuah platform gratis namun tetap mewajibkan login/akun (misalnya WordPress.com, DEV.to, Blogger, Kompasiana, Hashnode, Medium), tetap boleh disertakan sebagai pelengkap gratis dengan JUJUR menandai "accountRequired": true dan menjelaskan di field notes bahwa platform tersebut gratis tetapi perlu login/akun.
+- Jangan pernah mengklaim platform berbayar sebagai gratis, dan jangan pernah mengklaim platform wajib-login sebagai tanpa login.`
+    : '';
+
   const prompt = `Cari dan verifikasi platform publikasi NYATA yang menerima artikel kontributor, opini, tulisan teknologi, atau blog publikasi sesuai permintaan:
 Query: ${params.query}
 Negara prioritas: ${params.country || 'Indonesia & Global'}
 Bahasa: ${params.language || 'id / en'}
 Kategori: ${params.category || 'Teknologi, Karier, Profil Profesional'}
+${scoutRules}
 
 ATURAN KETAT MEDIA DISCOVERY:
 1. JANGAN pernah mengarang URL kebijakan atau menyebut platform mendukung auto-publish / API resmi jika tidak benar-benar memiliki API resmi yang masih aktif.
-2. Platform dengan API resmi terverifikasi misalnya: WordPress (self-hosted REST API), DEV Community (Forem API), Blogger (Google Blogger API v3). Platform seperti Kompasiana, Kumparan, Medium, IDN Times, Tech in Asia Indonesia, Detik Kolom, dsb. umumnya adalah "editorial_submission", "email_submission", atau "manual_only" dengan autoPublishSupported: false!
+2. Platform dengan API resmi terverifikasi misalnya: WordPress (self-hosted REST API), DEV Community (Forem API), Blogger (Google Blogger API v3). Platform seperti Kompasiana, Kumparan, Medium, IDN Times, Tech in Asia Indonesia, Detik Kolom, Telegraph, Rentry, Write.as, dsb. umumnya adalah "editorial_submission", "email_submission", atau "manual_only" dengan autoPublishSupported: false!
 3. Jangan tandai costStatus "free_verified" kecuali memang terbukti dari sumber resmi; jika ragu gunakan "unknown" atau "freemium".
-4. Berikan 4 sampai 6 platform yang akurat dan relevan.
+4. Isi "accountRequired": false HANYA jika pengguna benar-benar dapat mempublikasikan konten di platform tersebut tanpa harus login/mendaftar akun terlebih dahulu. Jika wajib membuat akun atau login, isi "accountRequired": true.
+5. Berikan 4 sampai 6 platform yang akurat dan relevan.
 
 Kembalikan HANYA JSON valid:
 {
@@ -617,25 +645,29 @@ Kembalikan HANYA JSON valid:
       "platformType": "self_hosted_blog|community|news_media|journal|press_release",
       "submissionMethod": "official_api|official_integration|editorial_submission|email_submission|manual_only|unknown",
       "costStatus": "free_verified|paid|freemium|unknown",
-      "accountRequired": true,
-      "contentPolicy": "ringkasan aturan kontributor dan syarat orisinalitas",
+      "accountRequired": false,
+      "contentPolicy": "ringkasan aturan kontributor, status biaya, dan apakah perlu login atau bisa langsung publish tanpa akun",
       "policyUrl": "https://...",
       "officialApi": false,
       "autoPublishSupported": false,
       "editorialApprovalRequired": true,
       "maxLength": 15000,
       "verificationStatus": "verified|needs_verification|policy_restricted",
-      "notes": "catatan verifikasi dan keterbatasan"
+      "notes": "catatan verifikasi biaya gratis, status login/tanpa login, dan keterbatasan"
     }
   ]
 }`;
+
+  const systemPersona = isScoutMode
+    ? AGENT_PERSONAS.publication_scout
+    : AGENT_PERSONAS.media_relations;
 
   const response = await withExponentialBackoff(() =>
     ai.models.generateContent({
       model: PRIMARY_MODEL,
       contents: prompt,
       config: {
-        systemInstruction: `${GLOBAL_AGENT_POLICY}\n${AGENT_PERSONAS.media_relations}`,
+        systemInstruction: `${GLOBAL_AGENT_POLICY}\n${systemPersona}`,
         tools: [{ googleSearch: {} }],
       },
     })

@@ -114,6 +114,7 @@ export type AgentId =
   | 'editor'
   | 'fact_checker'
   | 'media_relations'
+  | 'publication_scout'
   | 'seo_specialist'
   | 'data_analyst'
   | 'legal_reviewer';

@@ -220,6 +220,7 @@ export function createApiGatewayRouter() {
             'editor',
             'fact_checker',
             'media_relations',
+            'publication_scout',
             'seo_specialist',
             'data_analyst',
             'legal_reviewer',
@@ -248,7 +249,10 @@ export function createApiGatewayRouter() {
         correlationId,
         title: `Percakapan: ${parsed.message.slice(0, 60)}`,
         status: 'running',
-        animationState: parsed.agentId === 'researcher' ? 'reading' : 'thinking',
+        animationState:
+          parsed.agentId === 'researcher' || parsed.agentId === 'publication_scout'
+            ? 'reading'
+            : 'thinking',
         progress: 35,
         eventType: 'task.started',
         message: `Memproses instruksi chat pengguna...`,
@@ -541,22 +545,42 @@ export function createApiGatewayRouter() {
         country: z.string().max(64).optional(),
         language: z.string().max(32).optional(),
         category: z.string().max(120).optional(),
+        freeOnly: z.boolean().optional(),
+        preferNoLogin: z.boolean().optional(),
+        assignedAgentId: z.enum(['media_relations', 'publication_scout']).optional(),
       });
       const parsed = schema.parse(req.body);
+      const targetAgent: 'media_relations' | 'publication_scout' =
+        parsed.assignedAgentId ||
+        (parsed.freeOnly || parsed.preferNoLogin ? 'publication_scout' : 'media_relations');
 
       const task = taskQueue.enqueue({
         workspaceId: parsed.workspaceId,
         userId: req.user!.uid,
         profileId: '',
         taskType: 'media_discovery',
-        title: `Media Discovery: ${parsed.query.slice(0, 60)}`,
-        assignedAgentId: 'media_relations',
+        title:
+          targetAgent === 'publication_scout'
+            ? `Scout Gratis & Tanpa Login: ${parsed.query.slice(0, 55)}`
+            : `Media Discovery: ${parsed.query.slice(0, 60)}`,
+        assignedAgentId: targetAgent,
         initialAnimation: 'reading',
         worker: async (ctx) => {
-          ctx.reportProgress(35, 'Mencari dan memverifikasi pedoman kontributor platform...', 'reading', 'researcher');
-          const result = await runMediaDiscoveryAgent(parsed);
+          ctx.reportProgress(
+            35,
+            targetAgent === 'publication_scout'
+              ? 'Menelusuri tempat publikasi baru gratis & tanpa login...'
+              : 'Mencari dan memverifikasi pedoman kontributor platform...',
+            'reading',
+            targetAgent === 'publication_scout' ? 'media_relations' : 'researcher'
+          );
+          const result = await runMediaDiscoveryAgent({
+            ...parsed,
+            agentId: targetAgent,
+          });
+          const noLoginCount = result.platforms.filter((p) => !p.accountRequired).length;
           return {
-            summary: `Ditemukan ${result.platforms.length} platform media terklasifikasi secara transparan.`,
+            summary: `Ditemukan ${result.platforms.length} platform media (${noLoginCount} tanpa login) terklasifikasi secara transparan.`,
             data: result,
           };
         },
