@@ -1,0 +1,8 @@
+{
+  "name": "PressPilot AI",
+  "description": "AI Personal Media Publisher & Digital Newsroom with multi-agent orchestration, Personal Knowledge Base, Fact Checker, Approval Center, Publication Connectors, SEO Monitoring, and Real-Time 3D AI Virtual Office.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,484 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default Deny Everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedList(val, maxLen) {
+      return val is list && val.size() <= maxLen;
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'language', 'approvalMode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'language', 'approvalMode', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        isStr(data.name, 1, 120) &&
+        (data.language == 'id' || data.language == 'en') &&
+        data.approvalMode == 'approval_required' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProfile(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'displayName', 'headline', 'bio', 'visibility', 'websiteUrl', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'displayName', 'headline', 'bio', 'visibility', 'websiteUrl', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.workspaceId) &&
+        isStr(data.displayName, 1, 120) &&
+        isStr(data.headline, 0, 240) &&
+        isStr(data.bio, 0, 4000) &&
+        (data.visibility == 'private' || data.visibility == 'workspace_only' || data.visibility == 'approved_public') &&
+        isStr(data.websiteUrl, 0, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocument(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'profileId', 'fileName', 'mimeType', 'sizeBytes', 'sensitivity', 'status', 'extractedText', 'summary', 'sourceUrl', 'piiFlags', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'profileId', 'fileName', 'mimeType', 'sizeBytes', 'sensitivity', 'status', 'extractedText', 'summary', 'sourceUrl', 'piiFlags', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.profileId) &&
+        isStr(data.fileName, 1, 240) &&
+        isStr(data.mimeType, 1, 120) &&
+        data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 26214400 &&
+        (data.sensitivity == 'private' || data.sensitivity == 'workspace_only' || data.sensitivity == 'approved_for_publication') &&
+        (data.status == 'uploaded' || data.status == 'processing' || data.status == 'processed' || data.status == 'archived' || data.status == 'failed') &&
+        isStr(data.extractedText, 0, 50000) &&
+        isStr(data.summary, 0, 3000) &&
+        isStr(data.sourceUrl, 0, 1000) &&
+        isBoundedList(data.piiFlags, 30) &&
+        (data.piiFlags.size() == 0 || data.piiFlags[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFact(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'profileId', 'documentId', 'factText', 'category', 'sourceReference', 'verificationStatus', 'sensitivity', 'conflictNotes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'profileId', 'documentId', 'factText', 'category', 'sourceReference', 'verificationStatus', 'sensitivity', 'conflictNotes', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.profileId) &&
+        isStr(data.documentId, 0, 128) &&
+        isStr(data.factText, 1, 2000) &&
+        (data.category == 'identity' || data.category == 'education' || data.category == 'experience' || data.category == 'organization' || data.category == 'project' || data.category == 'skill' || data.category == 'achievement' || data.category == 'story' || data.category == 'portfolio') &&
+        isStr(data.sourceReference, 0, 500) &&
+        (data.verificationStatus == 'verified' || data.verificationStatus == 'user_confirmed' || data.verificationStatus == 'unverified' || data.verificationStatus == 'conflicting' || data.verificationStatus == 'rejected') &&
+        (data.sensitivity == 'private' || data.sensitivity == 'workspace_only' || data.sensitivity == 'approved_for_publication') &&
+        isStr(data.conflictNotes, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'profileId', 'title', 'agentId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'profileId', 'title', 'agentId', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isStr(data.profileId, 0, 128) &&
+        isStr(data.title, 1, 200) &&
+        isStr(data.agentId, 1, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, workspaceId, conversationId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'conversationId', 'role', 'content', 'agentId', 'sources', 'warnings', 'taskId', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'conversationId', 'role', 'content', 'agentId', 'sources', 'warnings', 'taskId', 'createdAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        data.conversationId == conversationId &&
+        (data.role == 'user' || data.role == 'assistant' || data.role == 'system') &&
+        isStr(data.content, 1, 30000) &&
+        isStr(data.agentId, 0, 64) &&
+        isBoundedList(data.sources, 30) &&
+        (data.sources.size() == 0 || data.sources[0] is map) &&
+        isBoundedList(data.warnings, 20) &&
+        (data.warnings.size() == 0 || data.warnings[0] is string) &&
+        isStr(data.taskId, 0, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTask(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'profileId', 'correlationId', 'taskType', 'title', 'assignedAgentId', 'status', 'progress', 'resultSummary', 'errorCategory', 'errorMessage', 'retryCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'profileId', 'correlationId', 'taskType', 'title', 'assignedAgentId', 'status', 'progress', 'resultSummary', 'errorCategory', 'errorMessage', 'retryCount', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isStr(data.profileId, 0, 128) &&
+        isStr(data.correlationId, 1, 128) &&
+        isStr(data.taskType, 1, 80) &&
+        isStr(data.title, 1, 240) &&
+        isStr(data.assignedAgentId, 1, 64) &&
+        (data.status == 'created' || data.status == 'planned' || data.status == 'queued' || data.status == 'running' || data.status == 'waiting_input' || data.status == 'waiting_approval' || data.status == 'completed' || data.status == 'failed' || data.status == 'cancelled' || data.status == 'retrying') &&
+        data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+        isStr(data.resultSummary, 0, 4000) &&
+        isStr(data.errorCategory, 0, 80) &&
+        isStr(data.errorMessage, 0, 1000) &&
+        data.retryCount is number && data.retryCount >= 0 && data.retryCount <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidArticle(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'profileId', 'title', 'subtitle', 'slug', 'contentType', 'language', 'transparencyLabel', 'summary', 'content', 'seoTitle', 'metaDescription', 'tags', 'status', 'currentVersion', 'versionHash', 'sources', 'claims', 'originalityNote', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'profileId', 'title', 'subtitle', 'slug', 'contentType', 'language', 'transparencyLabel', 'summary', 'content', 'seoTitle', 'metaDescription', 'tags', 'status', 'currentVersion', 'versionHash', 'sources', 'claims', 'originalityNote', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.profileId) &&
+        isStr(data.title, 1, 240) &&
+        isStr(data.subtitle, 0, 400) &&
+        isStr(data.slug, 1, 200) &&
+        (data.contentType == 'personal_profile' || data.contentType == 'feature_story' || data.contentType == 'experience' || data.contentType == 'technology' || data.contentType == 'project' || data.contentType == 'opinion' || data.contentType == 'press_release' || data.contentType == 'contributor' || data.contentType == 'case_study') &&
+        (data.language == 'id' || data.language == 'en') &&
+        isStr(data.transparencyLabel, 1, 120) &&
+        isStr(data.summary, 0, 1500) &&
+        isStr(data.content, 0, 80000) &&
+        isStr(data.seoTitle, 0, 160) &&
+        isStr(data.metaDescription, 0, 320) &&
+        isBoundedList(data.tags, 15) &&
+        (data.tags.size() == 0 || data.tags[0] is string) &&
+        (data.status == 'draft' || data.status == 'needs_review' || data.status == 'pending_approval' || data.status == 'approved' || data.status == 'published' || data.status == 'archived') &&
+        data.currentVersion is number && data.currentVersion >= 1 && data.currentVersion <= 500 &&
+        isStr(data.versionHash, 1, 128) &&
+        isBoundedList(data.sources, 40) &&
+        (data.sources.size() == 0 || data.sources[0] is map) &&
+        isBoundedList(data.claims, 60) &&
+        (data.claims.size() == 0 || data.claims[0] is map) &&
+        isStr(data.originalityNote, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidArticleVersion(data, workspaceId, articleId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'articleId', 'versionNumber', 'versionHash', 'title', 'content', 'changeNote', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'articleId', 'versionNumber', 'versionHash', 'title', 'content', 'changeNote', 'createdBy', 'createdAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        data.articleId == articleId &&
+        data.versionNumber is number && data.versionNumber >= 1 && data.versionNumber <= 500 &&
+        isStr(data.versionHash, 1, 128) &&
+        isStr(data.title, 1, 240) &&
+        isStr(data.content, 0, 80000) &&
+        isStr(data.changeNote, 0, 400) &&
+        isStr(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMediaPlatform(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'name', 'domain', 'country', 'language', 'category', 'platformType', 'submissionMethod', 'costStatus', 'accountRequired', 'contentPolicy', 'policyUrl', 'officialApi', 'autoPublishSupported', 'editorialApprovalRequired', 'maxLength', 'verifiedAt', 'verificationStatus', 'notes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'name', 'domain', 'country', 'language', 'category', 'platformType', 'submissionMethod', 'costStatus', 'accountRequired', 'contentPolicy', 'policyUrl', 'officialApi', 'autoPublishSupported', 'editorialApprovalRequired', 'maxLength', 'verifiedAt', 'verificationStatus', 'notes', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isStr(data.name, 1, 140) &&
+        isStr(data.domain, 1, 200) &&
+        isStr(data.country, 0, 64) &&
+        isStr(data.language, 0, 32) &&
+        isStr(data.category, 0, 120) &&
+        (data.platformType == 'self_hosted_blog' || data.platformType == 'community' || data.platformType == 'news_media' || data.platformType == 'journal' || data.platformType == 'press_release') &&
+        (data.submissionMethod == 'official_api' || data.submissionMethod == 'official_integration' || data.submissionMethod == 'allowed_browser_automation' || data.submissionMethod == 'editorial_submission' || data.submissionMethod == 'email_submission' || data.submissionMethod == 'manual_only' || data.submissionMethod == 'unsupported' || data.submissionMethod == 'unknown') &&
+        (data.costStatus == 'free_verified' || data.costStatus == 'paid' || data.costStatus == 'freemium' || data.costStatus == 'unknown') &&
+        data.accountRequired is bool &&
+        isStr(data.contentPolicy, 0, 2000) &&
+        isStr(data.policyUrl, 0, 500) &&
+        data.officialApi is bool &&
+        data.autoPublishSupported is bool &&
+        data.editorialApprovalRequired is bool &&
+        data.maxLength is number && data.maxLength >= 0 && data.maxLength <= 500000 &&
+        isStr(data.verifiedAt, 0, 64) &&
+        (data.verificationStatus == 'verified' || data.verificationStatus == 'needs_verification' || data.verificationStatus == 'policy_restricted') &&
+        isStr(data.notes, 0, 1500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConnectedAccount(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'platformId', 'platformName', 'connectorType', 'accountLabel', 'endpointUrl', 'status', 'lastVerifiedAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'platformId', 'platformName', 'connectorType', 'accountLabel', 'endpointUrl', 'status', 'lastVerifiedAt', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.platformId) &&
+        isStr(data.platformName, 1, 140) &&
+        (data.connectorType == 'wordpress' || data.connectorType == 'devto' || data.connectorType == 'blogger' || data.connectorType == 'manual') &&
+        isStr(data.accountLabel, 1, 160) &&
+        isStr(data.endpointUrl, 0, 500) &&
+        (data.status == 'connected' || data.status == 'disconnected' || data.status == 'error') &&
+        isStr(data.lastVerifiedAt, 0, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicationRequest(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'articleId', 'articleTitle', 'versionNumber', 'versionHash', 'platformId', 'platformName', 'submissionMethod', 'costStatus', 'transparencyLabel', 'sharedDataSummary', 'payloadHash', 'status', 'approvalDecision', 'approvedVersionHash', 'approvedBy', 'approvedAt', 'submissionId', 'publishedUrl', 'editorNotes', 'errorCode', 'errorMessage', 'retryCount', 'idempotencyKey', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'articleId', 'articleTitle', 'versionNumber', 'versionHash', 'platformId', 'platformName', 'submissionMethod', 'costStatus', 'transparencyLabel', 'sharedDataSummary', 'payloadHash', 'status', 'approvalDecision', 'approvedVersionHash', 'approvedBy', 'approvedAt', 'submissionId', 'publishedUrl', 'editorNotes', 'errorCode', 'errorMessage', 'retryCount', 'idempotencyKey', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.articleId) &&
+        isStr(data.articleTitle, 1, 240) &&
+        data.versionNumber is number && data.versionNumber >= 1 && data.versionNumber <= 500 &&
+        isStr(data.versionHash, 1, 128) &&
+        isValidId(data.platformId) &&
+        isStr(data.platformName, 1, 140) &&
+        isStr(data.submissionMethod, 1, 64) &&
+        isStr(data.costStatus, 1, 64) &&
+        isStr(data.transparencyLabel, 1, 120) &&
+        isStr(data.sharedDataSummary, 0, 1500) &&
+        isStr(data.payloadHash, 1, 128) &&
+        (data.status == 'draft' || data.status == 'needs_review' || data.status == 'pending_approval' || data.status == 'approved' || data.status == 'queued' || data.status == 'submitting' || data.status == 'submitted' || data.status == 'editorial_pending' || data.status == 'published' || data.status == 'rejected' || data.status == 'failed' || data.status == 'cancelled' || data.status == 'unknown') &&
+        (data.approvalDecision == 'pending' || data.approvalDecision == 'approved' || data.approvalDecision == 'revision_requested' || data.approvalDecision == 'rejected' || data.approvalDecision == 'cancelled' || data.approvalDecision == 'invalidated') &&
+        isStr(data.approvedVersionHash, 0, 128) &&
+        isStr(data.approvedBy, 0, 128) &&
+        isStr(data.approvedAt, 0, 64) &&
+        isStr(data.submissionId, 0, 160) &&
+        isStr(data.publishedUrl, 0, 1000) &&
+        isStr(data.editorNotes, 0, 1500) &&
+        isStr(data.errorCode, 0, 80) &&
+        isStr(data.errorMessage, 0, 1000) &&
+        data.retryCount is number && data.retryCount >= 0 && data.retryCount <= 20 &&
+        isStr(data.idempotencyKey, 1, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSeoCheck(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'publicationRequestId', 'publishedUrl', 'profileId', 'indexStatus', 'source', 'httpStatus', 'impressions', 'clicks', 'queryNotes', 'checkedAt', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'publicationRequestId', 'publishedUrl', 'profileId', 'indexStatus', 'source', 'httpStatus', 'impressions', 'clicks', 'queryNotes', 'checkedAt', 'createdAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        isStr(data.publicationRequestId, 0, 128) &&
+        isStr(data.publishedUrl, 1, 1000) &&
+        isStr(data.profileId, 0, 128) &&
+        (data.indexStatus == 'published' || data.indexStatus == 'submitted_for_indexing' || data.indexStatus == 'discovered' || data.indexStatus == 'indexed' || data.indexStatus == 'not_confirmed' || data.indexStatus == 'not_indexed') &&
+        isStr(data.source, 1, 120) &&
+        data.httpStatus is number && data.httpStatus >= 0 && data.httpStatus <= 599 &&
+        data.impressions is number && data.impressions >= 0 &&
+        data.clicks is number && data.clicks >= 0 &&
+        isStr(data.queryNotes, 0, 1500) &&
+        isStr(data.checkedAt, 1, 64) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'actorType', 'actorId', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'workspaceId', 'actorType', 'actorId', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.workspaceId == workspaceId &&
+        (data.actorType == 'user' || data.actorType == 'agent' || data.actorType == 'system') &&
+        isStr(data.actorId, 1, 128) &&
+        isStr(data.action, 1, 120) &&
+        isStr(data.targetType, 1, 80) &&
+        isStr(data.targetId, 0, 128) &&
+        isStr(data.summary, 1, 1000) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /workspaces/{workspaceId} {
+      allow get: if isVerifiedUser() && isValidId(workspaceId) && resource != null && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidWorkspace(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidWorkspace(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'language', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(workspaceId) && resource != null && existing().ownerId == request.auth.uid;
+
+      match /profiles/{profileId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(profileId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(profileId) && isValidProfile(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(profileId) && isValidProfile(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'headline', 'bio', 'visibility', 'websiteUrl', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(profileId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+      }
+
+      match /documents/{documentId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(documentId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(documentId) && isValidDocument(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(documentId) && isValidDocument(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fileName', 'sensitivity', 'status', 'extractedText', 'summary', 'piiFlags', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(documentId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+      }
+
+      match /facts/{factId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(factId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(factId) && isValidFact(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(factId) && isValidFact(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['factText', 'category', 'sourceReference', 'verificationStatus', 'sensitivity', 'conflictNotes', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(factId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+      }
+
+      match /conversations/{conversationId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(conversationId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(conversationId) && isValidConversation(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(conversationId) && isValidConversation(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'profileId', 'agentId', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(conversationId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+
+        match /messages/{messageId} {
+          allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(conversationId) && isValidId(messageId) && isWorkspaceOwner(workspaceId);
+          allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId && existing().conversationId == conversationId;
+          allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(conversationId) && isValidId(messageId) &&
+            isValidMessage(incoming(), workspaceId, conversationId) &&
+            incoming().createdAt == request.time && isWorkspaceOwner(workspaceId);
+          allow update: if false;
+          allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(conversationId) && isValidId(messageId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+        }
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(taskId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(taskId) && isValidTask(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(taskId) && isValidTask(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'resultSummary', 'errorCategory', 'errorMessage', 'retryCount', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(taskId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+      }
+
+      match /articles/{articleId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(articleId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(articleId) && isValidArticle(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(articleId) && isValidArticle(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'slug', 'contentType', 'language', 'transparencyLabel', 'summary', 'content', 'seoTitle', 'metaDescription', 'tags', 'status', 'currentVersion', 'versionHash', 'sources', 'claims', 'originalityNote', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(articleId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+
+        match /versions/{versionId} {
+          allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(articleId) && isValidId(versionId) && isWorkspaceOwner(workspaceId);
+          allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId && existing().articleId == articleId;
+          allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(articleId) && isValidId(versionId) &&
+            isValidArticleVersion(incoming(), workspaceId, articleId) &&
+            incoming().createdAt == request.time && isWorkspaceOwner(workspaceId);
+          allow update, delete: if false;
+        }
+      }
+
+      match /media_platforms/{platformId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(platformId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(platformId) && isValidMediaPlatform(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(platformId) && isValidMediaPlatform(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'domain', 'country', 'language', 'category', 'platformType', 'submissionMethod', 'costStatus', 'accountRequired', 'contentPolicy', 'policyUrl', 'officialApi', 'autoPublishSupported', 'editorialApprovalRequired', 'maxLength', 'verifiedAt', 'verificationStatus', 'notes', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(platformId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+      }
+
+      match /connected_accounts/{accountId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(accountId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(accountId) && isValidConnectedAccount(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(accountId) && isValidConnectedAccount(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['accountLabel', 'endpointUrl', 'status', 'lastVerifiedAt', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(accountId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+      }
+
+      match /publication_requests/{requestId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(requestId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(requestId) && isValidPublicationRequest(incoming(), workspaceId) &&
+          incoming().status == 'pending_approval' &&
+          incoming().approvalDecision == 'pending' &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() && isValidId(workspaceId) && isValidId(requestId) && isValidPublicationRequest(incoming(), workspaceId) &&
+          existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+          incoming().workspaceId == existing().workspaceId && incoming().createdAt == existing().createdAt &&
+          incoming().idempotencyKey == existing().idempotencyKey &&
+          incoming().updatedAt == request.time && isWorkspaceOwner(workspaceId) &&
+          existing().status != 'published' && existing().status != 'cancelled' && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvalDecision', 'approvedVersionHash', 'approvedBy', 'approvedAt', 'editorNotes', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'submissionId', 'publishedUrl', 'editorNotes', 'errorCode', 'errorMessage', 'retryCount', 'updatedAt'])
+          );
+        allow delete: if false;
+      }
+
+      match /seo_checks/{checkId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(checkId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(checkId) && isValidSeoCheck(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(checkId) && resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(logId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid && existing().workspaceId == workspaceId;
+        allow create: if isVerifiedUser() && isValidId(workspaceId) && isValidId(logId) && isValidAuditLog(incoming(), workspaceId) &&
+          incoming().createdAt == request.time && isWorkspaceOwner(workspaceId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

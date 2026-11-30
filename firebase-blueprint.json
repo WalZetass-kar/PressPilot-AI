@@ -1,0 +1,361 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Isolated tenant workspace owned by a user for managing profiles, documents, articles, and publications.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "language": { "type": "string", "enum": ["id", "en"] },
+        "approvalMode": { "type": "string", "enum": ["approval_required"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "language", "approvalMode", "createdAt", "updatedAt"]
+    },
+    "Profile": {
+      "title": "Profile",
+      "description": "Publication subject profile (e.g., M. Ihwal Maulana) within a workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "headline": { "type": "string", "maxLength": 240 },
+        "bio": { "type": "string", "maxLength": 4000 },
+        "visibility": { "type": "string", "enum": ["private", "workspace_only", "approved_public"] },
+        "websiteUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "displayName", "headline", "bio", "visibility", "websiteUrl", "createdAt", "updatedAt"]
+    },
+    "KnowledgeDocument": {
+      "title": "KnowledgeDocument",
+      "description": "Uploaded file or public URL ingested into the Personal Knowledge Base.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "sensitivity": { "type": "string", "enum": ["private", "workspace_only", "approved_for_publication"] },
+        "status": { "type": "string", "enum": ["uploaded", "processing", "processed", "archived", "failed"] },
+        "extractedText": { "type": "string", "maxLength": 50000 },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "sourceUrl": { "type": "string", "maxLength": 1000 },
+        "piiFlags": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "profileId", "fileName", "mimeType", "sizeBytes", "sensitivity", "status", "extractedText", "summary", "sourceUrl", "piiFlags", "createdAt", "updatedAt"]
+    },
+    "KnowledgeFact": {
+      "title": "KnowledgeFact",
+      "description": "Structured factual claim extracted from documents with source attribution and verification state.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "factText": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["identity", "education", "experience", "organization", "project", "skill", "achievement", "story", "portfolio"] },
+        "sourceReference": { "type": "string", "maxLength": 500 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "user_confirmed", "unverified", "conflicting", "rejected"] },
+        "sensitivity": { "type": "string", "enum": ["private", "workspace_only", "approved_for_publication"] },
+        "conflictNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "profileId", "documentId", "factText", "category", "sourceReference", "verificationStatus", "sensitivity", "conflictNotes", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Multi-turn conversation thread in AI Workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "agentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "profileId", "title", "agentId", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Single message inside an AI Workspace conversation thread.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant", "system"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 30000 },
+        "agentId": { "type": "string", "maxLength": 64 },
+        "sources": { "type": "array" },
+        "warnings": { "type": "array" },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "conversationId", "role", "content", "agentId", "sources", "warnings", "taskId", "createdAt"]
+    },
+    "AiTask": {
+      "title": "AiTask",
+      "description": "Tracked asynchronous agent job with real backend lifecycle state.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "correlationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "taskType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "assignedAgentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["created", "planned", "queued", "running", "waiting_input", "waiting_approval", "completed", "failed", "cancelled", "retrying"] },
+        "progress": { "type": "number" },
+        "resultSummary": { "type": "string", "maxLength": 4000 },
+        "errorCategory": { "type": "string", "maxLength": 80 },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "retryCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "profileId", "correlationId", "taskType", "title", "assignedAgentId", "status", "progress", "resultSummary", "errorCategory", "errorMessage", "retryCount", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Editorial article draft or publication-ready piece with version hash and claim verification.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "subtitle": { "type": "string", "maxLength": 400 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "contentType": { "type": "string", "enum": ["personal_profile", "feature_story", "experience", "technology", "project", "opinion", "press_release", "contributor", "case_study"] },
+        "language": { "type": "string", "enum": ["id", "en"] },
+        "transparencyLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "content": { "type": "string", "maxLength": 80000 },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "metaDescription": { "type": "string", "maxLength": 320 },
+        "tags": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "needs_review", "pending_approval", "approved", "published", "archived"] },
+        "currentVersion": { "type": "number" },
+        "versionHash": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sources": { "type": "array" },
+        "claims": { "type": "array" },
+        "originalityNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "profileId", "title", "subtitle", "slug", "contentType", "language", "transparencyLabel", "summary", "content", "seoTitle", "metaDescription", "tags", "status", "currentVersion", "versionHash", "sources", "claims", "originalityNote", "createdAt", "updatedAt"]
+    },
+    "ArticleVersion": {
+      "title": "ArticleVersion",
+      "description": "Immutable snapshot of an article revision for version history and approval binding.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "versionNumber": { "type": "number" },
+        "versionHash": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "content": { "type": "string", "maxLength": 80000 },
+        "changeNote": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "articleId", "versionNumber", "versionHash", "title", "content", "changeNote", "createdBy", "createdAt"]
+    },
+    "MediaPlatform": {
+      "title": "MediaPlatform",
+      "description": "Discovered publication platform with verified policy, cost classification, and connector capability.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "domain": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "country": { "type": "string", "maxLength": 64 },
+        "language": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 120 },
+        "platformType": { "type": "string", "enum": ["self_hosted_blog", "community", "news_media", "journal", "press_release"] },
+        "submissionMethod": { "type": "string", "enum": ["official_api", "official_integration", "allowed_browser_automation", "editorial_submission", "email_submission", "manual_only", "unsupported", "unknown"] },
+        "costStatus": { "type": "string", "enum": ["free_verified", "paid", "freemium", "unknown"] },
+        "accountRequired": { "type": "boolean" },
+        "contentPolicy": { "type": "string", "maxLength": 2000 },
+        "policyUrl": { "type": "string", "maxLength": 500 },
+        "officialApi": { "type": "boolean" },
+        "autoPublishSupported": { "type": "boolean" },
+        "editorialApprovalRequired": { "type": "boolean" },
+        "maxLength": { "type": "number" },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "needs_verification", "policy_restricted"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "name", "domain", "country", "language", "category", "platformType", "submissionMethod", "costStatus", "accountRequired", "contentPolicy", "policyUrl", "officialApi", "autoPublishSupported", "editorialApprovalRequired", "maxLength", "verifiedAt", "verificationStatus", "notes", "createdAt", "updatedAt"]
+    },
+    "ConnectedAccount": {
+      "title": "ConnectedAccount",
+      "description": "Metadata for an authorized publication connector (credentials encrypted server-side only).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "platformId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "platformName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "connectorType": { "type": "string", "enum": ["wordpress", "devto", "blogger", "manual"] },
+        "accountLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "endpointUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["connected", "disconnected", "error"] },
+        "lastVerifiedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "platformId", "platformName", "connectorType", "accountLabel", "endpointUrl", "status", "lastVerifiedAt", "createdAt", "updatedAt"]
+    },
+    "PublicationRequest": {
+      "title": "PublicationRequest",
+      "description": "Approval-gated publication request bound to a specific article version hash and destination platform.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "articleTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "versionNumber": { "type": "number" },
+        "versionHash": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "platformId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "platformName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "submissionMethod": { "type": "string", "maxLength": 64 },
+        "costStatus": { "type": "string", "maxLength": 64 },
+        "transparencyLabel": { "type": "string", "maxLength": 120 },
+        "sharedDataSummary": { "type": "string", "maxLength": 1500 },
+        "payloadHash": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["draft", "needs_review", "pending_approval", "approved", "queued", "submitting", "submitted", "editorial_pending", "published", "rejected", "failed", "cancelled", "unknown"] },
+        "approvalDecision": { "type": "string", "enum": ["pending", "approved", "revision_requested", "rejected", "cancelled", "invalidated"] },
+        "approvedVersionHash": { "type": "string", "maxLength": 128 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "submissionId": { "type": "string", "maxLength": 160 },
+        "publishedUrl": { "type": "string", "maxLength": 1000 },
+        "editorNotes": { "type": "string", "maxLength": 1500 },
+        "errorCode": { "type": "string", "maxLength": 80 },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "retryCount": { "type": "number" },
+        "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "articleId", "articleTitle", "versionNumber", "versionHash", "platformId", "platformName", "submissionMethod", "costStatus", "transparencyLabel", "sharedDataSummary", "payloadHash", "status", "approvalDecision", "approvedVersionHash", "approvedBy", "approvedAt", "submissionId", "publishedUrl", "editorNotes", "errorCode", "errorMessage", "retryCount", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "SeoCheck": {
+      "title": "SeoCheck",
+      "description": "Honest URL monitoring and search presence record separating published vs discovered vs indexed status.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "publicationRequestId": { "type": "string", "maxLength": 128 },
+        "publishedUrl": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "indexStatus": { "type": "string", "enum": ["published", "submitted_for_indexing", "discovered", "indexed", "not_confirmed", "not_indexed"] },
+        "source": { "type": "string", "maxLength": 120 },
+        "httpStatus": { "type": "number" },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "queryNotes": { "type": "string", "maxLength": 1500 },
+        "checkedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "publicationRequestId", "publishedUrl", "profileId", "indexStatus", "source", "httpStatus", "impressions", "clicks", "queryNotes", "checkedAt", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail for approvals, submissions, connectors, and critical actions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorType": { "type": "string", "enum": ["user", "agent", "system"] },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "actorType", "actorId", "action", "targetType", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Tenant workspaces owned by authenticated users."
+    },
+    "/workspaces/{workspaceId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Publication subject profiles inside a workspace."
+    },
+    "/workspaces/{workspaceId}/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/KnowledgeDocument" },
+      "description": "Private knowledge base documents."
+    },
+    "/workspaces/{workspaceId}/facts/{factId}": {
+      "schema": { "$ref": "#/entities/KnowledgeFact" },
+      "description": "Extracted structured facts with source references."
+    },
+    "/workspaces/{workspaceId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "AI Workspace conversation threads."
+    },
+    "/workspaces/{workspaceId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Individual messages inside a conversation."
+    },
+    "/workspaces/{workspaceId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/AiTask" },
+      "description": "Backend AI task executions."
+    },
+    "/workspaces/{workspaceId}/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Article drafts and approved publications."
+    },
+    "/workspaces/{workspaceId}/articles/{articleId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/ArticleVersion" },
+      "description": "Immutable article revision history."
+    },
+    "/workspaces/{workspaceId}/media_platforms/{platformId}": {
+      "schema": { "$ref": "#/entities/MediaPlatform" },
+      "description": "Media discovery directory entries."
+    },
+    "/workspaces/{workspaceId}/connected_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/ConnectedAccount" },
+      "description": "Connector metadata (no raw secrets)."
+    },
+    "/workspaces/{workspaceId}/publication_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PublicationRequest" },
+      "description": "Approval-gated publication submissions."
+    },
+    "/workspaces/{workspaceId}/seo_checks/{checkId}": {
+      "schema": { "$ref": "#/entities/SeoCheck" },
+      "description": "Honest URL and search presence checks."
+    },
+    "/workspaces/{workspaceId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable workspace audit trail."
+    }
+  }
+}
